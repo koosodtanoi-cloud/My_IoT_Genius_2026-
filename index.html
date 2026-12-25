@@ -75,7 +75,7 @@ async function command(params){
 function render(d){
   const online=d.seen&&d.now-d.seen<60000;
   const at=d.latest?' ค่าล่าสุด '+new Date(d.latest.ts).toLocaleString('th-TH'):'';
-  $('msg').textContent=(online?'บอร์ดออนไลน์':'บอร์ดออฟไลน์')+at;
+  $('msg').textContent=(online?'บอร์ดออนไลน์ในขณะนี้':'บอร์ดออฟไลน์ในขณะนี้')+at;
   $('t').textContent=d.latest?d.latest.t.toFixed(1)+'°C':'--';
   $('h').textContent=d.latest?d.latest.h.toFixed(0)+'%':'--';
   const s=d.stats;
