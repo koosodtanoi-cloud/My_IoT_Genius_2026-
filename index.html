@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ฟาร์ม IoT 4 ช่อง</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:#e2eef0;--card:#fbfcfc;--ink:#1f2d23;--on:#0f6e56;--soft:#544ab7;--line:#93a49a}
+@media(prefers-color-scheme:dark){:root{--bg:#142019;--card:#1f2e25;--ink:#e8f0ea;--soft:#aaa2ff}}
+body{margin:0 auto;max-width:720px;padding:16px;background:var(--bg);color:var(--ink);font-family:Sarabun,sans-serif}
+[hidden]{display:none!important}
+h1{margin:4px 0}
+input,select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{cursor:pointer}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.box{background:var(--card);border-radius:14px;padding:14px}
+.big{font-size:2.8rem;font-weight:700;line-height:1.2}
+.sw{width:100%;font-size:1.2rem;font-weight:700;padding:16px;margin-bottom:8px}
+.sw.on{background:#0f6e56;color:#fff;border-color:#0f6e56}
+.link{border:0;background:none;padding:2px;text-decoration:underline;color:var(--soft)}
+svg{width:100%;height:200px}
+</style></head><body>
+<h1>ฟาร์ม IoT 4 ช่อง</h1>
+<form id="login" class="box">
+  <p>กรอกรหัสผ่านเพื่อดูค่าและสั่งงาน</p>
+  <input id="pw" type="password" placeholder="รหัสผ่าน" required> <button>เข้าใช้งาน</button>
+</form>
+<p id="msg" role="status"></p>
+<main id="app" hidden>
+  <div class="row">
+    <div class="box">อุณหภูมิ<div class="big" id="t">--</div><small id="tr"></small></div>
+    <div class="box">ความชื้น<div class="big" id="h">--</div><small id="hr"></small></div>
+  </div>
+  <div class="row" id="relays"></div>
+  <div class="box">
+    <select id="hours"><option value="6">6 ชั่วโมง</option><option value="24" selected>24 ชั่วโมง</option><option value="168">7 วัน</option></select>
+    <p><span style="color:var(--on)">■ อุณหภูมิ °C</span> &nbsp; <span style="color:var(--soft)">■ ความชื้น %</span> (สเกล 0–100)</p>
+    <svg id="chart" viewBox="0 0 600 200" preserveAspectRatio="none"></svg>
+    <small id="range"></small>
+  </div>
+  <p><button id="out">ออกจากระบบ</button></p>
+</main>
+<script>
+const API='https://script.google.com/macros/s/AKfycbzGxm1WZqvpyYI37ScuO1D3-jpnOuAgrzhDvqrE6qkLx3kYHCN72EcwK7CXNssP1Z8xpg/exec';
+const $=id=>document.getElementById(id);
+let pw=sessionStorage.getItem('pw')||'',seq=0,busy=false;
+
+async function call(params){
+  const res=await fetch(API+'?'+new URLSearchParams({...params,pw}));
+  const data=await res.json();
+  if(data.error)throw new Error(data.error);
+  return data;
+}
+function logout(text){pw='';sessionStorage.removeItem('pw');$('app').hidden=true;$('login').hidden=false;$('msg').textContent=text||'';}
+function fail(e){
+  if(e.message==='auth')logout('รหัสผ่านไม่ถูกต้อง');
+  else $('msg').textContent='ติดต่อระบบไม่ได้: '+e.message;
+}
+async function load(){
+  if(!pw)return;
+  const n=++seq;
+  try{
+    const d=await call({action:'get',hours:$('hours').value});
+    if(n!==seq||!pw)return;   // ทิ้งคำตอบเก่า
+    sessionStorage.setItem('pw',pw);
+    $('login').hidden=true;$('app').hidden=false;
+    render(d);
+  }catch(e){if(n===seq)fail(e);}
+}
+async function command(params){
+  if(busy)return;
+  busy=true;seq++;$('msg').textContent='กำลังส่งคำสั่ง';
+  try{await call(params);await load();}catch(e){fail(e);}
+  busy=false;
+}
+function render(d){
+  const online=d.seen&&d.now-d.seen<60000;
+  const at=d.latest?' ค่าล่าสุด '+new Date(d.latest.ts).toLocaleString('th-TH'):'';
+  $('msg').textContent=(online?'บอร์ดออนไลน์':'บอร์ดออฟไลน์')+at;
+  $('t').textContent=d.latest?d.latest.t.toFixed(1)+'°C':'--';
+  $('h').textContent=d.latest?d.latest.h.toFixed(0)+'%':'--';
+  const s=d.stats;
+  $('tr').textContent=s?'ต่ำสุด '+s.tMin+' สูงสุด '+s.tMax:'';
+  $('hr').textContent=s?'ต่ำสุด '+s.hMin+' สูงสุด '+s.hMax:'';
+  $('relays').replaceChildren(...d.relay.map((r,i)=>{
+    const box=document.createElement('div');box.className='box';
+    const on=r.state==='ON';
+    const sw=document.createElement('button');
+    sw.className='sw'+(on?' on':'');
+    sw.textContent=r.name+(on?' : เปิด':' : ปิด');
+    sw.onclick=()=>command({action:'set',ch:i+1,state:on?'OFF':'ON'});
+    const re=document.createElement('button');
+    re.className='link';re.textContent='เปลี่ยนชื่อ';
+    re.onclick=()=>{const name=prompt('ชื่อใหม่',r.name);if(name&&name.trim())command({action:'rename',ch:i+1,name});};
+    box.append(sw,re);return box;
+  }));
+  draw(d.history);
+}
+function draw(p){
+  if(p.length<2){$('chart').innerHTML='';$('range').textContent='ยังมีข้อมูลไม่พอสำหรับกราฟ';return;}
+  const a=p[0][0],b=p[p.length-1][0];
+  const line=(k,c)=>'<polyline fill="none" stroke="var('+c+')" stroke-width="2" vector-effect="non-scaling-stroke" points="'+
+    p.map(r=>((r[0]-a)/(b-a||1)*600)+','+(200-Math.max(0,Math.min(100,r[k]))*2)).join(' ')+'"/>';
+  const grid=[0,50,100,150,200].map(y=>'<path d="M0 '+y+'H600" stroke="var(--line)" opacity=".3"/>').join('');
+  $('chart').innerHTML=grid+line(1,'--on')+line(2,'--soft');
+  const f=x=>new Date(x).toLocaleString('th-TH',{dateStyle:'short',timeStyle:'short'});
+  $('range').textContent=f(a)+' ถึง '+f(b);
+}
+$('login').onsubmit=e=>{e.preventDefault();pw=$('pw').value;$('pw').value='';$('msg').textContent='กำลังตรวจรหัส';load();};
+$('out').onclick=()=>logout();
+$('hours').onchange=load;
+setInterval(()=>{if(!busy&&!document.hidden)load();},15000);
+load();
+</script></body></html>
